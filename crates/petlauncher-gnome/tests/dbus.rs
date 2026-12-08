@@ -348,3 +348,48 @@ fn the_extension_reads_the_tray_icon_state_on_d_bus() {
 
     assert_eq!(reply.print(false), "((false, '', [<true>]),)");
 }
+
+#[test]
+fn activate_desktop_entry_calls_the_extension_with_the_desktop_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("org.example.App.desktop");
+    std::fs::write(
+        &entry,
+        "[Desktop Entry]\nType=Application\nName=Example\nExec=true\n",
+    )
+    .unwrap();
+    let (session, system) = (PrivateBus::start(), PrivateBus::start());
+    let extension = support::extension(&session, Reply::Bool(true));
+
+    let activated = desktop(&session, &system).activate_desktop_entry(&entry);
+
+    assert!(activated);
+    assert_eq!(
+        extension.calls(),
+        ["ActivateApp (s) ('org.example.App.desktop',)"]
+    );
+}
+
+#[test]
+fn activate_desktop_entry_returns_false_when_the_extension_declines_or_is_absent() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("org.example.App.desktop");
+    std::fs::write(
+        &entry,
+        "[Desktop Entry]\nType=Application\nName=Example\nExec=true\n",
+    )
+    .unwrap();
+    let (session, system) = (PrivateBus::start(), PrivateBus::start());
+    let desktop = desktop(&session, &system);
+
+    assert!(!desktop.activate_desktop_entry(&entry));
+
+    {
+        let _declined = support::extension(&session, Reply::Bool(false));
+        assert!(!desktop.activate_desktop_entry(&entry));
+    }
+    {
+        let _failed = support::extension(&session, Reply::Error);
+        assert!(!desktop.activate_desktop_entry(&entry));
+    }
+}

@@ -6,6 +6,13 @@ export const APP_ID = 'pet.repo.Petlauncher';
 export const OBJECT_PATH = '/pet/repo/Petlauncher';
 export const LAUNCHER_TITLE = 'petlauncher';
 
+// ADR 0011: the D-Bus object that the extension exports on org.gnome.Shell
+// so the program can focus a running application or launch it through GNOME
+// Shell.
+export const EXTENSION_PATH = '/pet/repo/Petlauncher/Extension';
+export const EXTENSION_INTERFACE = 'pet.repo.Petlauncher.Extension';
+export const SETTINGS_APP_ID = 'org.gnome.Settings.desktop';
+
 export const Action = Object.freeze({
     SHOW: 'show',
     SETTINGS: 'settings',
@@ -211,4 +218,115 @@ export function linePosition(line, size, workAreas, above = false) {
  */
 export function trayIconVisible(state) {
     return state === true;
+}
+
+function splitArgs(commandline) {
+    const args = [];
+    let current = '';
+    let quote = null;
+    let inArg = false;
+    for (let i = 0; i < commandline.length; i++) {
+        const ch = commandline[i];
+        if (quote) {
+            if (ch === '\\' && quote === '"' && i + 1 < commandline.length) {
+                current += commandline[++i];
+            } else if (ch === quote) {
+                quote = null;
+            } else {
+                current += ch;
+            }
+            inArg = true;
+        } else if (ch === '"' || ch === "'") {
+            quote = ch;
+            inArg = true;
+        } else if (ch === '\\' && i + 1 < commandline.length) {
+            current += commandline[++i];
+            inArg = true;
+        } else if (/\s/.test(ch)) {
+            if (inArg) {
+                args.push(current);
+                current = '';
+                inArg = false;
+            }
+        } else {
+            current += ch;
+            inArg = true;
+        }
+    }
+    if (inArg)
+        args.push(current);
+    return args;
+}
+
+/**
+ * Returns the desktop ID of the host application that owns the window of a
+ * GNOME Settings panel entry, or null for other entries. Settings panel
+ * entries (`Exec=gnome-control-center <panel>`) have no windows under their
+ * own desktop ID; their window belongs to `org.gnome.Settings.desktop`.
+ *
+ * @param {string|null|undefined} desktopId - the desktop file ID
+ * @param {string|null|undefined} commandline - `AppInfo.get_commandline()`
+ * @returns {string|null}
+ */
+export function settingsHostAppId(desktopId, commandline) {
+    if (!desktopId || desktopId === SETTINGS_APP_ID || !commandline)
+        return null;
+    const tokens = splitArgs(commandline);
+    let index = 0;
+    if (tokens[index] === 'env' || tokens[index]?.endsWith('/env')) {
+        index++;
+        while (index < tokens.length && tokens[index].includes('='))
+            index++;
+    }
+    const program = tokens[index];
+    if (!program)
+        return null;
+    const base = program.slice(program.lastIndexOf('/') + 1);
+    if (base !== 'gnome-control-center')
+        return null;
+    const hasPanel = tokens
+        .slice(index + 1)
+        .some(arg => arg.length > 0 && !arg.startsWith('-') && !arg.startsWith('%'));
+    return hasPanel ? SETTINGS_APP_ID : null;
+}
+
+/**
+ * ADR 0011: activates a running window of `app`, or launches `app` through
+ * GNOME Shell when it has no window. When `hostApp` is given (for example
+ * `org.gnome.Settings.desktop` for a GNOME Settings panel entry) and already
+ * has an open window, focuses that window after launching `app` so the
+ * existing window raises on Wayland. Returns true when handled, false when
+ * the caller should fall back to launching the `.desktop` file itself.
+ *
+ * @param {{get_windows: Function}|null} app - the Shell.App from AppSystem
+ * @param {Function} activateWindow - focuses a MetaWindow (`Main.activateWindow`)
+ * @param {Function} launchApp - launches an app with no window
+ * @param {{get_windows: Function}|null} [hostApp=null] - host app whose
+ *   existing window displays `app`, when different from `app`
+ * @returns {boolean}
+ */
+export function activateApp(app, activateWindow, launchApp, hostApp = null) {
+    if (!app)
+        return false;
+    const windows = app.get_windows();
+    if (windows.length > 0) {
+        activateWindow(windows[0]);
+        return true;
+    }
+    let launched;
+    try {
+        launched = Boolean(launchApp(app));
+    } catch {
+        return false;
+    }
+    if (!launched)
+        return false;
+    try {
+        const hostWindows = hostApp?.get_windows() ?? [];
+        if (hostWindows.length > 0)
+            activateWindow(hostWindows[0]);
+    } catch {
+        // The panel already launched; do not trigger a duplicate GIO fallback.
+    }
+    return true;
 }

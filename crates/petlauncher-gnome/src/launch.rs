@@ -53,7 +53,7 @@ pub fn execute(
         Action::ShowInFolder(item) => desktop.show_in_folder(item).map(Executed::from),
         Action::System(command) => done(desktop.run_system_command(*command)),
         Action::OpenFile(path) => done(open_file(path, context)),
-        Action::LaunchDesktopEntry(path) => done(launch_desktop_entry(path, context)),
+        Action::LaunchDesktopEntry(path) => done(launch_desktop_entry(path, desktop, context)),
         Action::OpenUrl { url, browser } => done(open_url(url, browser.as_ref(), context)),
         Action::RunScript { script, argument } => {
             done(run_script(script, argument, &glib::home_dir()))
@@ -73,6 +73,7 @@ fn open_file(path: &Path, context: Option<&gio::AppLaunchContext>) -> Result<(),
 
 fn launch_desktop_entry(
     path: &Path,
+    desktop: &dyn Desktop,
     context: Option<&gio::AppLaunchContext>,
 ) -> Result<(), DesktopError> {
     let entry = gio_unix::DesktopAppInfo::from_filename(path).ok_or_else(|| {
@@ -81,6 +82,9 @@ fn launch_desktop_entry(
             path.display()
         ))
     })?;
+    if desktop.activate_desktop_entry(path) {
+        return Ok(());
+    }
     entry
         .launch(&[], context)
         .map_err(|error| DesktopError(format!("Could not start {}: {error}", path.display())))

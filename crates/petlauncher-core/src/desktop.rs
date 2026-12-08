@@ -67,4 +67,12 @@ pub trait Desktop {
 
     /// R3: shows or removes the icon in the top bar.
     fn set_tray_icon_visible(&self, visible: bool) -> Result<(), DesktopError>;
+
+    /// Focuses an existing window of the desktop entry at `path` or launches
+    /// it through the desktop shell, when the desktop supports it. Returns
+    /// `true` when the desktop handled the entry, and `false` when the caller
+    /// should launch the `.desktop` file directly.
+    fn activate_desktop_entry(&self, _path: &Path) -> bool {
+        false
+    }
 }

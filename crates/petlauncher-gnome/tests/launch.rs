@@ -229,6 +229,37 @@ fn when_no_service_has_the_file_manager_name_the_default_application_opens_the_f
 }
 
 #[test]
+fn when_the_extension_activates_an_app_gio_does_not_launch_it_again() {
+    let env = IsolatedEnv::new();
+    let extension = support::extension(&env.bus, Reply::Bool(true));
+
+    let output = run(&env, "desktop-entry", &[]);
+
+    assert!(output.contains("entry: Ok(Done)"), "{output}");
+    assert_eq!(
+        extension.calls(),
+        ["ActivateApp (s) ('petlauncher-test-app.desktop',)"]
+    );
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!env.path("calls.txt").exists(), "GIO did not spawn the app");
+}
+
+#[test]
+fn when_the_extension_declines_activation_gio_launches_the_desktop_entry() {
+    let env = IsolatedEnv::new();
+    let extension = support::extension(&env.bus, Reply::Bool(false));
+
+    let output = run(&env, "desktop-entry", &[]);
+
+    assert!(output.contains("entry: Ok(Done)"), "{output}");
+    assert_eq!(
+        extension.calls(),
+        ["ActivateApp (s) ('petlauncher-test-app.desktop',)"]
+    );
+    assert_eq!(env.wait_for_calls(1), ["app"]);
+}
+
+#[test]
 fn an_action_that_cannot_start_is_an_error_with_the_cause() {
     let env = IsolatedEnv::new();
     fs::create_dir_all(env.path("home/a b")).unwrap();
@@ -331,6 +362,14 @@ fn isolated_child() {
         "file-manager" => {
             result("open", Action::OpenFolder(home.join("a b")));
             result("show", Action::ShowInFolder(home.join("a b/x.txt")));
+        }
+        "desktop-entry" => {
+            result(
+                "entry",
+                Action::LaunchDesktopEntry(
+                    root.join("data/applications/petlauncher-test-app.desktop"),
+                ),
+            );
         }
         "errors" => {
             let browser = |browser: Browser| Action::OpenUrl {

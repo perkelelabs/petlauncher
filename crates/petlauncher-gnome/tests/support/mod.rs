@@ -111,6 +111,7 @@ fn connect(address: &str) -> gio::DBusConnection {
 #[derive(Debug, Clone, Copy)]
 pub enum Reply {
     Empty,
+    Bool(bool),
     Error,
 }
 
@@ -130,6 +131,7 @@ impl MockService {
     pub fn start(bus: &PrivateBus, name: &str, path: &str, xml: &str, reply: Reply) -> Self {
         Self::with_answer(bus, name, path, xml, move |_, _| match reply {
             Reply::Empty => Ok(None),
+            Reply::Bool(value) => Ok(Some((value,).to_variant())),
             Reply::Error => Err("the mock service fails on purpose".into()),
         })
     }
@@ -247,6 +249,13 @@ pub const LOGIN1_XML: &str = r#"<node><interface name="org.freedesktop.login1.Ma
   <method name="Suspend"><arg type="b" name="interactive" direction="in"/></method>
 </interface></node>"#;
 
+pub const EXTENSION_XML: &str = r#"<node><interface name="pet.repo.Petlauncher.Extension">
+  <method name="ActivateApp">
+    <arg type="s" name="desktop_id" direction="in"/>
+    <arg type="b" name="activated" direction="out"/>
+  </method>
+</interface></node>"#;
+
 pub fn file_manager(bus: &PrivateBus, reply: Reply) -> MockService {
     MockService::start(
         bus,
@@ -340,6 +349,15 @@ fn fnmatch(pattern: &str, name: &str) -> bool {
     unsafe { libc::fnmatch(pattern.as_ptr(), name.as_ptr(), libc::FNM_NOESCAPE) == 0 }
 }
 
+pub fn extension(bus: &PrivateBus, reply: Reply) -> MockService {
+    MockService::start(
+        bus,
+        "org.gnome.Shell",
+        "/pet/repo/Petlauncher/Extension",
+        EXTENSION_XML,
+        reply,
+    )
+}
 // ------------------------------------------------------------- GSettings
 
 /// Makes the memory backend the default GSettings backend of this test

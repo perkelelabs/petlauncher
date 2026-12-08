@@ -93,6 +93,7 @@ let conflicts = shortcuts.set_global_key_if_free("<Super>space", petlauncher_gno
 | `stop_empty_shortcut_scopes` | session | `org.freedesktop.systemd1` | `/org/freedesktop/systemd1` | `org.freedesktop.systemd1.Manager.ListUnitsByPatterns(as states, as patterns)` | `(['active'], ['app-gnome-petlauncher-*.scope'])` |
 | `stop_empty_shortcut_scopes` | session | `org.freedesktop.systemd1` | `/org/freedesktop/systemd1` | `org.freedesktop.systemd1.Manager.GetUnitProcesses(s name)` | `(scope)`, for each scope of the list |
 | `stop_empty_shortcut_scopes` | session | `org.freedesktop.systemd1` | `/org/freedesktop/systemd1` | `org.freedesktop.systemd1.Manager.StopUnit(s name, s mode)` | `(scope, 'replace')`, for each scope with no process |
+| `activate_desktop_entry` | session | `org.gnome.Shell` | `/pet/repo/Petlauncher/Extension` | `pet.repo.Petlauncher.Extension.ActivateApp(s desktop_id)` | `(desktop ID)` |
 
 The meaning of the arguments:
 
@@ -159,7 +160,7 @@ The crate loads `libxkbcommon.so.0` at run time with `dlopen`, because the build
 | `Nothing` | Nothing. Gives `Done`. |
 | `OpenFile(path)` | `g_app_info_launch_default_for_uri` with the `file://` URI. |
 | `OpenFolder(path)`, `ShowInFolder(path)` | `Desktop::open_folder`, `Desktop::show_in_folder`. A fallback gives `Executed::Fallback`. |
-| `LaunchDesktopEntry(path)` | `g_desktop_app_info_new_from_filename`, then `g_app_info_launch` with no files. GLib starts a D-Bus activatable entry through D-Bus, and an entry with `Terminal=true` in a terminal. These two cases were not tested. |
+| `LaunchDesktopEntry(path)` | Validates `path` with `g_desktop_app_info_new_from_filename`, then calls `Desktop::activate_desktop_entry` (on GNOME, `pet.repo.Petlauncher.Extension.ActivateApp`, ADR 0011). When the desktop returns `false`, falls back to `g_app_info_launch` with no files. GLib starts a D-Bus activatable entry through D-Bus, and an entry with `Terminal=true` in a terminal. |
 | `OpenUrl { browser: None }` | `g_app_info_launch_default_for_uri`: the default browser. |
 | `OpenUrl { browser: Some(App(id)) }` | `g_desktop_app_info_new(id)`, then `g_app_info_launch_uris`. An ID that is not installed is an error. |
 | `OpenUrl { browser: Some(Command(text)) }` | `g_app_info_create_from_commandline` with each `%` of the text doubled, then `g_app_info_launch_uris`. GIO splits the text with the quoting rules of the shell (`g_shell_parse_argv`) and adds the URL as the last argument. No shell runs the command, so `~` and `$NAME` stay as they are. An empty text and a quote that does not end are errors. |

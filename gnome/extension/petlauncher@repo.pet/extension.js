@@ -23,6 +23,7 @@ import {
     relativePlace,
     rowsAbove,
 } from './launcher.js';
+import {AppActivator} from './apps.js';
 import {ProgramActions} from './program.js';
 import {Tray} from './tray.js';
 
@@ -34,6 +35,7 @@ export default class PetlauncherExtension extends Extension {
         this._shown = null;
         this._actions = new ProgramActions(() => this._tray?.update());
         this._tray = new Tray(this.uuid, this._actions);
+        this._appActivator = new AppActivator();
         this._mapId = global.window_manager.connect('map',
             (_wm, actor) => this._onMap(actor.meta_window));
         this._grabEndId = global.display.connect('grab-op-end',
@@ -45,6 +47,8 @@ export default class PetlauncherExtension extends Extension {
         global.window_manager.disconnect(this._mapId);
         global.display.disconnect(this._grabEndId);
         this._mapId = this._grabEndId = 0;
+        this._appActivator.destroy();
+        this._appActivator = null;
         this._tray.destroy();
         this._tray = null;
         this._actions.destroy();

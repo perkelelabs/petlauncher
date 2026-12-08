@@ -9,6 +9,7 @@ use glib::variant::ToVariant;
 use petlauncher_core::config::{CustomPosition, WindowPosition};
 use petlauncher_core::{Action, Desktop, DesktopError, FolderOpened, KeptUntil, SystemCommand};
 
+use crate::extension;
 use crate::file_manager;
 use crate::launch::{self, Executed};
 use crate::session::{self, Bus};
@@ -191,5 +192,9 @@ impl Desktop for GnomeDesktop {
     fn set_tray_icon_visible(&self, visible: bool) -> Result<(), DesktopError> {
         self.tray_icon.set_state(&visible.to_variant());
         Ok(())
+    }
+
+    fn activate_desktop_entry(&self, path: &Path) -> bool {
+        extension::activate_app(&self.session_bus, path)
     }
 }

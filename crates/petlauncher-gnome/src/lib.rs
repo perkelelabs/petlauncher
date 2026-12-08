@@ -5,6 +5,7 @@
 mod accelerator;
 mod bindings;
 mod desktop;
+mod extension;
 mod file_manager;
 mod launch;
 mod scopes;

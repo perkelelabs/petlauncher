@@ -4,6 +4,7 @@ The GNOME part of petlauncher for GNOME Shell 46 on Wayland (R11 and the tray ic
 
 - It puts the launcher window at the center of the monitor with the pointer, each time the window shows. The query line has the same place for each height of the window.
 - It shows the petlauncher icon in the top bar while the program runs and the setting `show_tray_icon` is on.
+- It activates running applications and launches applications through GNOME Shell (`ActivateApp`, ADR 0011).
 
 The contract with the program, the test method and the test results are in [docs/gnome-extension.md](../../docs/gnome-extension.md).
 

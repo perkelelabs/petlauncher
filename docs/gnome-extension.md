@@ -1,9 +1,10 @@
 # GNOME Shell extension
 
-The extension `petlauncher@repo.pet` is the GNOME part of petlauncher. It does two things on GNOME Shell 46 on Wayland:
+The extension `petlauncher@repo.pet` is the GNOME part of petlauncher. It does three things on GNOME Shell 46 on Wayland:
 
 1. It puts the launcher window at the center of the monitor with the pointer, each time the window shows (R11). The query line has the same place for each height of the window.
 2. It shows the petlauncher icon in the top bar (R3, "Show tray icon").
+3. It activates running applications and launches applications through GNOME Shell (`Shell.AppSystem`, ADR 0011), so existing windows are focused instead of opening duplicate windows or triggering focus-stealing-prevention notifications.
 
 On GNOME Wayland an application cannot set the position of its own window, and this desktop has no `StatusNotifierWatcher` for a tray icon. Thus these two functions are in the extension. The core of petlauncher does not know about the extension.
 
@@ -110,9 +111,17 @@ The alternative is the monitor of the focused window (`global.display.focus_wind
 - A click with the primary button calls `show`. A click with a different button, or a touch, opens the menu: "Show petlauncher", "Settings", a separator, "Quit". The menu items call `show`, `settings` and `quit`.
 - The icon is `system-search-symbolic` from the icon theme. A petlauncher icon can replace it later.
 
+### Extension D-Bus interface (ADR 0011)
+
+The extension exports the interface `pet.repo.Petlauncher.Extension` at `/pet/repo/Petlauncher/Extension` on the session bus (bus name `org.gnome.Shell`):
+
+| Method | Arguments | Result | Function |
+|---|---|---|---|
+| `ActivateApp` | `s desktop_id` | `b activated` | Looks up `desktop_id` in `Shell.AppSystem`. When the application has open windows, focuses the first window with `Main.activateWindow` and returns `true`. When it has no open windows, launches it with `app.launch(0, -1, Shell.AppLaunchGpu.APP_PREF)` and returns `true`; for a GNOME Settings panel entry (`gnome-control-center <panel>`), also focuses the open window of `org.gnome.Settings.desktop` if Settings is already running. Returns `false` when the entry is unknown or launching fails, so the program falls back to GIO. |
+
 ### Disable
 
-GNOME disables the extensions when the screen locks. `disable()` removes the icon, stops the bus name watch and disconnects the signal `map`.
+GNOME disables the extensions when the screen locks. `disable()` unexports `/pet/repo/Petlauncher/Extension`, removes the icon, stops the bus name watch and disconnects the signals `map` and `grab-op-end`.
 
 ## Test
 

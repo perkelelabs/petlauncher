@@ -4,7 +4,9 @@
 //! (ADR 0008). The empty candidate removes the key of petlauncher.
 
 use gtk::gdk;
-use petlauncher_gnome::{validate_accelerator, Conflict, CustomShortcuts, TOGGLE_COMMAND};
+use petlauncher_gnome::{validate_accelerator, Conflict, CustomShortcuts};
+
+use crate::global_key::toggle_command;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HotkeyState {
@@ -91,7 +93,7 @@ impl HotkeyState {
         }
         match &self.current {
             Some(current) if *current == self.candidate => {
-                format!("GNOME runs \"{TOGGLE_COMMAND}\" with {key}.")
+                format!("GNOME runs \"{}\" with {key}.", toggle_command())
             }
             _ => format!("Select Set to use {key} for petlauncher."),
         }
@@ -122,15 +124,16 @@ impl HotkeyState {
         if !self.can_set() {
             return Ok(false);
         }
+        let command = toggle_command();
         if self.candidate.is_empty() {
             shortcuts
-                .set_global_key("", TOGGLE_COMMAND)
+                .set_global_key("", &command)
                 .map_err(|error| error.to_string())?;
             self.current = None;
             return Ok(true);
         }
         let conflicts = shortcuts
-            .set_global_key_if_free(&self.candidate, TOGGLE_COMMAND)
+            .set_global_key_if_free(&self.candidate, &command)
             .map_err(|error| error.to_string())?;
         if !conflicts.is_empty() {
             self.conflicts = conflicts;
@@ -213,8 +216,9 @@ fn is_modifier(keyval: gdk::Key) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::{SettingsBackendFixture, NOTES};
+    use crate::test_support::{SettingsBackendFixture, ENTRY, NOTES};
     use gdk::ModifierType as M;
+    use gtk::gio::prelude::*;
     use petlauncher_gnome::BindingKind;
 
     #[test]
@@ -266,6 +270,12 @@ mod tests {
         assert!(!refused);
         assert!(written);
         assert_eq!(shortcuts.global_key().as_deref(), Some("<Control><Super>k"));
+        assert_eq!(
+            fixture
+                .settings(ENTRY, Some(petlauncher_gnome::SHORTCUT_PATH))
+                .string("command"),
+            toggle_command()
+        );
         assert_eq!(state.current.as_deref(), Some("<Control><Super>k"));
         assert!(!state.can_set());
         assert!(
@@ -293,7 +303,7 @@ mod tests {
         let fixture = SettingsBackendFixture::with_conflicts();
         let shortcuts = fixture.shortcuts();
         shortcuts
-            .set_global_key("<Control><Super>k", TOGGLE_COMMAND)
+            .set_global_key("<Control><Super>k", petlauncher_gnome::TOGGLE_COMMAND)
             .unwrap();
         let mut state = HotkeyState::load(&shortcuts, "");
 
@@ -335,7 +345,7 @@ mod tests {
         let fixture = SettingsBackendFixture::with_conflicts();
         let shortcuts = fixture.shortcuts();
         shortcuts
-            .set_global_key("<Control><Super>k", TOGGLE_COMMAND)
+            .set_global_key("<Control><Super>k", petlauncher_gnome::TOGGLE_COMMAND)
             .unwrap();
 
         let state = HotkeyState::load(&shortcuts, "");

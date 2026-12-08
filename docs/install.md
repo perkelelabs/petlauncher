@@ -55,12 +55,12 @@ The script changes no settings. Do these steps by hand after it:
 
 At the first start petlauncher does these things:
 
-- **Global key (R4).** When GNOME has no custom shortcut of petlauncher, petlauncher writes the custom shortcut "Show petlauncher" with the key of the setting `hotkey` (initial value Super+Space) and the command `petlauncher toggle`. It writes the shortcut only when no other GNOME key binding has the key. petlauncher never changes a different key binding.
+- **Global key (R4).** When GNOME has no custom shortcut of petlauncher, petlauncher writes the custom shortcut "Show petlauncher" with the key of the setting `hotkey` (initial value Super+Space) and the command `<path to petlauncher> toggle` (using the path of the running executable, falling back to `petlauncher toggle`). It writes the shortcut only when no other GNOME key binding has the key. petlauncher never changes a different key binding.
 - **Conflict.** When a different key binding has the key, petlauncher writes nothing and the launcher window shows a notice with the names of the bindings. GNOME gives Super+Space to "Switch to next input source" (section Typing) by default. Select "Open Global Key Settings" in the notice: the settings window shows the Global Key page. Its button opens a dialog that shows each binding with the key and a button that removes the key from that binding. Then select Set. Or press a different key in the dialog. Open the launcher, for example with the top bar icon.
 - **One time only.** After the shortcut is written, petlauncher writes the file `~/.local/state/petlauncher/global-key-installed`. While the file exists, petlauncher does not write the shortcut again. Thus a key that you remove in GNOME Settings stays removed. Delete the file to do the first installation again at the next start.
 - **Start at login (R3).** With "Run in background" on, petlauncher writes `~/.config/autostart/pet.repo.Petlauncher.desktop` with the path of the program and `--hidden`, and starts at each login with no window. With the setting off, petlauncher removes the file.
 
-The command `petlauncher toggle` of the global key needs `~/.local/bin` in the `PATH` of the GNOME session. On the owner's computer on 2026-11-26, the `PATH` of `gsd-media-keys` had `~/.local/bin`.
+Because the global key uses the path of the running executable (for example `~/.local/bin/petlauncher toggle`), it works even when `~/.local/bin` is not in the `PATH` of `gsd-media-keys`.
 
 ## Update
 

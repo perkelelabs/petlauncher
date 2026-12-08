@@ -120,7 +120,7 @@ At the start, and at each show until it is done, the program does the first inst
 
 1. When the marker file `~/.local/state/petlauncher/global-key-installed` exists, nothing happens.
 2. When GNOME has a key for the petlauncher shortcut already, or the setting `hotkey` is empty, the program writes the marker file and changes nothing.
-3. Else it calls `CustomShortcuts::set_global_key_if_free(hotkey, "petlauncher toggle")`. With no conflict, GNOME gets the custom shortcut "Show petlauncher", and the program writes the marker file. With a conflict, the program writes nothing and no marker, and the launcher shows the notice of R4.
+3. Else it calls `CustomShortcuts::set_global_key_if_free(hotkey, &toggle_command())`, where `toggle_command()` is `<current_exe> toggle` (falling back to `"petlauncher toggle"`). With no conflict, GNOME gets the custom shortcut "Show petlauncher", and the program writes the marker file. With a conflict, the program writes nothing and no marker, and the launcher shows the notice of R4.
 
 The program never changes a different key binding. Only the key dialog of the settings window removes the key from a conflicting binding, with `CustomShortcuts::remove_key`, after an explicit action of the owner ([settings-window.md](settings-window.md)). When the owner sets or removes the key in the settings window, the program also writes the marker file and removes the notice. While the marker file exists, the program does not write the key again, so a key that the owner removed in GNOME Settings stays removed. Delete the file to do the first installation again.
 
@@ -156,7 +156,7 @@ The GNOME Shell extension uses the actions `show`, `settings`, `quit`, `tray-ico
 |---|---|
 | `src/backend.rs` | `Backend`: the `Launcher` with the hooks of the program, the search thread, and `GnomeDesktop`. The windows call only its methods: `search`, `activate`, `execute`, `executed`, `window_opened`, `window_closed`, `settings`, `config_notice`, `problems`, `desktop`, `dictionary`, `config_dir`, `state_dir`, and `launcher` for the settings window. |
 | `src/desktop.rs` | `execute`: an action with `GnomeDesktop::execute`. |
-| `src/global_key.rs` | `install_once`: the first installation of the global key (R4). `record_owner_choice`: the marker file after a change in the settings window. |
+| `src/global_key.rs` | `install_once`: the first installation of the global key (R4). `toggle_command`: absolute executable path with `toggle` for `gsd-media-keys`. `record_owner_choice`: the marker file after a change in the settings window. |
 | `src/notices.rs`, `src/model.rs`, `src/selection.rs`, `src/keys.rs`, `src/visibility.rs`, `src/worker.rs` | The rules of the window, with no widgets. |
 | `src/window.rs`, `src/rows.rs`, `src/app.rs` | The widgets and the application. |
 | `src/stop.rs` | "Run in background" off: the stop when no window of the program shows. |

@@ -1,12 +1,12 @@
 //! R4, first installation: petlauncher writes its global key one time.
 //!
 //! When GNOME has no custom shortcut of petlauncher, the program writes it
-//! with the key of the setting `hotkey` and the command
-//! `petlauncher toggle`, but only when no other GNOME key binding has that
-//! key. The program never changes a different key binding. With a conflict
-//! it writes nothing and shows a notice in the launcher window, with a
-//! button that opens the Global Key page of the settings window. It tries
-//! again at the next show and the next start.
+//! with the key of the setting `hotkey` and the command `<current_exe> toggle`
+//! (falling back to `petlauncher toggle`), but only when no other GNOME key
+//! binding has that key. The program never changes a different key binding.
+//! With a conflict it writes nothing and shows a notice in the launcher
+//! window, with a button that opens the Global Key page of the settings
+//! window. It tries again at the next show and the next start.
 //!
 //! A marker file in the state directory records that the first installation
 //! is done. While it exists, the program does not write the key again, so a
@@ -21,6 +21,39 @@ use petlauncher_gnome::{Conflict, CustomShortcuts, TOGGLE_COMMAND};
 /// The marker file in the state directory. Delete it to do the first
 /// installation again at the next start.
 pub const MARKER: &str = "global-key-installed";
+
+/// The command for the GNOME custom shortcut (R4): the path of this executable
+/// with `toggle`, or `TOGGLE_COMMAND` when the path cannot be used.
+///
+/// Using the absolute executable path makes the shortcut work when
+/// `gsd-media-keys` runs without `~/.local/bin` in `PATH`.
+pub fn toggle_command() -> String {
+    let exe = std::env::current_exe().ok();
+    toggle_command_for(exe.as_deref())
+}
+
+fn toggle_command_for(program: Option<&Path>) -> String {
+    program
+        .and_then(Path::to_str)
+        .and_then(shell_argument)
+        .map(|arg| format!("{arg} toggle"))
+        .unwrap_or_else(|| TOGGLE_COMMAND.to_owned())
+}
+
+/// Quotes one argument for GLib's `g_shell_parse_argv`, leaving simple paths
+/// unquoted. Returns `None` for empty strings or strings with line breaks.
+fn shell_argument(text: &str) -> Option<String> {
+    if text.is_empty() || text.contains(['\n', '\r']) {
+        return None;
+    }
+    let simple = text
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'/' | b'.' | b'_' | b'+' | b'-'));
+    if simple {
+        return Some(text.to_owned());
+    }
+    Some(format!("'{}'", text.replace('\'', "'\\''")))
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirstInstall {
@@ -47,7 +80,9 @@ impl FirstInstall {
             Self::Done => "the first installation of the global key is done already".into(),
             Self::KeyExists(key) => format!("GNOME has the global key {key} for petlauncher"),
             Self::NoKey => "the setting hotkey is empty, so no global key is set".into(),
-            Self::Installed(key) => format!("the global key {key} runs \"{TOGGLE_COMMAND}\""),
+            Self::Installed(key) => {
+                format!("the global key {key} runs \"{}\"", toggle_command())
+            }
             Self::Conflicts { key, conflicts } => {
                 let names: Vec<String> = conflicts.iter().map(ToString::to_string).collect();
                 format!(
@@ -104,8 +139,9 @@ pub fn install_once(
         Some(key) => FirstInstall::KeyExists(key),
         None if hotkey.trim().is_empty() => FirstInstall::NoKey,
         None => {
+            let command = toggle_command();
             let conflicts = shortcuts
-                .set_global_key_if_free(hotkey, TOGGLE_COMMAND)
+                .set_global_key_if_free(hotkey, &command)
                 .map_err(|error| error.to_string())?;
             if !conflicts.is_empty() {
                 return Ok(FirstInstall::Conflicts {
@@ -259,6 +295,12 @@ mod tests {
             fixture.shortcuts().global_key().as_deref(),
             Some("<Super>space")
         );
+        assert_eq!(
+            fixture
+                .settings(ENTRY, Some(petlauncher_gnome::SHORTCUT_PATH))
+                .string("command"),
+            toggle_command()
+        );
         assert!(fixture.marker());
     }
 
@@ -348,7 +390,29 @@ mod tests {
             .contains("<Alt>F1"));
         assert!(FirstInstall::Installed("<Alt>F1".into())
             .log_line()
-            .contains("petlauncher toggle"));
+            .contains(&toggle_command()));
         assert!(conflict.log_line().contains("is not set"));
+    }
+
+    #[test]
+    fn toggle_command_uses_the_executable_path_and_quotes_special_characters() {
+        assert_eq!(
+            toggle_command_for(Some(Path::new("/home/u/.local/bin/petlauncher"))),
+            "/home/u/.local/bin/petlauncher toggle"
+        );
+        assert_eq!(
+            toggle_command_for(Some(Path::new("/home/my user/.local/bin/petlauncher"))),
+            "'/home/my user/.local/bin/petlauncher' toggle"
+        );
+        assert_eq!(
+            toggle_command_for(Some(Path::new("/home/o'neil/bin/petlauncher"))),
+            "'/home/o'\\''neil/bin/petlauncher' toggle"
+        );
+        assert_eq!(
+            toggle_command_for(Some(Path::new("/tmp/bad\npath"))),
+            TOGGLE_COMMAND
+        );
+        assert_eq!(toggle_command_for(None), TOGGLE_COMMAND);
+        assert!(toggle_command().ends_with(" toggle"));
     }
 }

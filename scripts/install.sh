@@ -12,8 +12,9 @@
 #   DIR/share/gnome-shell/extensions/petlauncher@repo.pet  the GNOME Shell extension
 #
 # It changes no settings: it does not start petlauncher, does not enable the
-# extension and writes no GNOME shortcut. At the end it prints the steps
-# that you do by hand. docs/install.md describes them.
+# extension and writes no GNOME shortcut. On a first install it prints the
+# steps that you do by hand; on an update it notes when the extension changed.
+# docs/install.md describes the steps.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -21,7 +22,7 @@ uuid=petlauncher@repo.pet
 prefix=$HOME/.local
 
 usage() {
-    sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,17p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
 }
 
 while [[ $# -gt 0 ]]; do
@@ -42,6 +43,29 @@ bin=$prefix/bin
 icon=$prefix/share/icons/hicolor/scalable/apps/pet.repo.Petlauncher.svg
 applications=$prefix/share/applications
 extensions=$prefix/share/gnome-shell/extensions
+
+extension_changed() {
+    if ! diff -rq -x metadata.json "$extensions/$uuid" "$repo/gnome/extension/$uuid" >/dev/null; then
+        return 0
+    fi
+    if command -v jq >/dev/null; then
+        [[ $(jq -S 'del(."version-name")' "$extensions/$uuid/metadata.json") != \
+            $(jq -S 'del(."version-name")' "$repo/gnome/extension/$uuid/metadata.json") ]]
+        return
+    fi
+    ! diff -q \
+        <(grep -v '"version-name"' "$extensions/$uuid/metadata.json") \
+        <(grep -v '"version-name"' "$repo/gnome/extension/$uuid/metadata.json") >/dev/null
+}
+
+already_installed=no
+extension_updated=no
+if [[ -x $bin/petlauncher && -f $extensions/$uuid/metadata.json ]]; then
+    already_installed=yes
+    if extension_changed; then
+        extension_updated=yes
+    fi
+fi
 
 # A release archive has the built program in bin/ and no Cargo.toml.
 if [[ -f $repo/Cargo.toml ]]; then
@@ -91,13 +115,9 @@ echo "  $bin/petlauncher"
 echo "  $icon"
 echo "  $applications/pet.repo.Petlauncher.desktop"
 echo "  $extensions/$uuid"
-echo
-if [[ ":$PATH:" != *":$bin:"* ]]; then
-    echo "Note: $bin is not in PATH. The global key runs \"petlauncher toggle\","
-    echo "so the GNOME session must have $bin in its PATH."
+if [[ $already_installed == no ]]; then
     echo
-fi
-cat <<EOF
+    cat <<EOF
 Do these steps by hand:
   1. Log out and log in, so that GNOME Shell finds the new extension.
   2. Enable the extension:
@@ -111,3 +131,7 @@ Do these steps by hand:
      the launcher again.
   4. With "Run in background" on, petlauncher starts at each login.
 EOF
+elif [[ $extension_updated == yes ]]; then
+    echo
+    echo "Note: the GNOME Shell extension changed. Log out and log in to load it."
+fi

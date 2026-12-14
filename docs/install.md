@@ -45,7 +45,7 @@ The script installs four items below the prefix `~/.local`:
 
 From a git checkout, the script writes `git-<commit>` to `version-name` in the `metadata.json` of the installed extension. The extension apps show it as the version. The files of a release have the release version there, see [release.md](release.md). GNOME Shell reads `metadata.json` at login, so a new version shows after the next login.
 
-The script changes no settings. Do these steps by hand after it:
+The script changes no settings. On a first install, it prints the steps that you do by hand:
 
 1. Log out and log in, so that GNOME Shell finds the new extension.
 2. Enable the extension: `gnome-extensions enable petlauncher@repo.pet`
@@ -68,7 +68,7 @@ Because the global key uses the path of the running executable (for example `~/.
 scripts/install.sh && scripts/restart.sh
 ```
 
-In a git checkout, `just install-replace` runs the same two scripts. For a release, run them from the directory of the new archive. `scripts/restart.sh` stops the running petlauncher (`gapplication action pet.repo.Petlauncher quit`) and waits until it stops. Then it starts `~/.local/bin/petlauncher --hidden`, as at login. The new program writes its log to the journal with the name `pet.repo.Petlauncher.desktop`, as at login. With "Run in background" off, the new program stops at once, and the script gives an error. A change of the extension has effect after the next log in.
+In a git checkout, `just install-replace` runs the same two scripts. For a release, run them from the directory of the new archive. `scripts/restart.sh` stops the running petlauncher (`gapplication action pet.repo.Petlauncher quit`) and waits until it stops. Then it starts `~/.local/bin/petlauncher --hidden`, as at login. The new program writes its log to the journal with the name `pet.repo.Petlauncher.desktop`, as at login. With "Run in background" off, the new program stops at once, and the script gives an error. A change of the extension has effect after the next log in; `scripts/install.sh` prints a note when an update changes the extension.
 
 ## Uninstall
 

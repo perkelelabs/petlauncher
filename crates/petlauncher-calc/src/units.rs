@@ -171,6 +171,7 @@ pub(crate) fn convert(value: Num, from: &Unit, to: &Unit) -> Result<Num, CalcErr
             to: to.dimension,
         });
     }
+    let value = Num { min_dp: 0, ..value };
     match (from.scale, to.scale) {
         (Factor(from), Factor(to)) => value.mul(factor(from))?.div(factor(to)),
         (from, to) => from_celsius(to_celsius(value, from)?, to),

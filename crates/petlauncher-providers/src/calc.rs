@@ -69,6 +69,16 @@ mod tests {
     }
 
     #[test]
+    fn a_calculation_with_decimal_comma_copies_with_comma_and_precision() {
+        let rows = rows(&with_rates(None), "5,90 + 1");
+
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].kind, RowKind::Calculation);
+        assert_eq!(rows[0].title, "6,90");
+        assert_eq!(rows[0].enter, Action::Copy("6,90".into()));
+    }
+
+    #[test]
     fn text_that_is_not_a_calculation_gives_no_row() {
         assert!(rows(&with_rates(None), "firefox").is_empty());
     }

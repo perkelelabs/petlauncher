@@ -149,15 +149,18 @@ impl Function {
                     value: x
                         .value
                         .round_dp_with_strategy(places, RoundingStrategy::MidpointAwayFromZero),
+                    min_dp: x.min_dp.min(places),
                     ..x
                 })
             }
             Floor => Ok(Num {
                 value: x.value.floor(),
+                min_dp: 0,
                 ..x
             }),
             Ceil => Ok(Num {
                 value: x.value.ceil(),
+                min_dp: 0,
                 ..x
             }),
         }
@@ -173,7 +176,11 @@ fn sqrt(x: Num) -> Result<Num, CalcError> {
         && Num::exact(root)
             .mul(Num::exact(root))
             .is_ok_and(|square| square.exact && square.value == x.value);
-    Ok(Num { value: root, exact })
+    Ok(Num {
+        value: root,
+        exact,
+        min_dp: 0,
+    })
 }
 
 fn exp(x: Num) -> Result<Num, CalcError> {

@@ -5,6 +5,7 @@ use std::str::FromStr;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, MathematicalOps, RoundingStrategy};
 
+use crate::lexer::DecimalMark;
 use crate::CalcError;
 
 /// Significant digits of an inexact result.
@@ -16,21 +17,29 @@ const ROUNDING: RoundingStrategy = RoundingStrategy::MidpointAwayFromZero;
 
 /// `exact` is false when the value is rounded: a division with a remainder,
 /// a root, a logarithm, a constant, or a result with too many digits.
+/// `min_dp` is the minimum number of decimal places to show for an exact
+/// result, kept from the precision of the input literals.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Num {
     pub value: Decimal,
     pub exact: bool,
+    pub min_dp: u32,
 }
 
 impl Num {
     pub fn exact(value: Decimal) -> Self {
-        Num { value, exact: true }
+        Num {
+            value,
+            exact: true,
+            min_dp: 0,
+        }
     }
 
     pub fn inexact(value: Decimal) -> Self {
         Num {
             value,
             exact: false,
+            min_dp: 0,
         }
     }
 
@@ -43,14 +52,22 @@ impl Num {
     pub fn parse(literal: &str) -> Result<Num, CalcError> {
         if literal.contains('e') {
             return match Decimal::from_scientific(literal) {
-                Ok(value) => Ok(Num::exact(value)),
+                Ok(value) => Ok(Num {
+                    value,
+                    exact: true,
+                    min_dp: value.scale(),
+                }),
                 Err(_) => Decimal::from_scientific_lossy(literal)
                     .map(Num::inexact)
                     .map_err(|_| CalcError::TooLarge),
             };
         }
         match Decimal::from_str_exact(literal) {
-            Ok(value) => Ok(Num::exact(value)),
+            Ok(value) => Ok(Num {
+                value,
+                exact: true,
+                min_dp: value.scale(),
+            }),
             Err(_) => Decimal::from_str(literal)
                 .map(Num::inexact)
                 .map_err(|_| CalcError::TooLarge),
@@ -78,6 +95,7 @@ impl Num {
         Ok(Num {
             value,
             exact: self.exact && other.exact && sum_is_exact(a, b, value),
+            min_dp: self.min_dp.max(other.min_dp),
         })
     }
 
@@ -91,6 +109,7 @@ impl Num {
         Ok(Num {
             value,
             exact: self.exact && other.exact && product_is_exact(a, b, value),
+            min_dp: self.min_dp.max(other.min_dp),
         })
     }
 
@@ -107,7 +126,11 @@ impl Num {
             && value.checked_mul(other.value).is_some_and(|product| {
                 product == self.value && product_is_exact(value, other.value, product)
             });
-        Ok(Num { value, exact })
+        Ok(Num {
+            value,
+            exact,
+            min_dp: self.min_dp.max(other.min_dp),
+        })
     }
 
     /// Modulo with the sign of the divisor: `-7 mod 3` is 2.
@@ -125,6 +148,7 @@ impl Num {
         Ok(Num {
             value,
             exact: self.exact && other.exact,
+            min_dp: self.min_dp.max(other.min_dp),
         })
     }
 
@@ -179,19 +203,23 @@ impl Num {
         Ok(result)
     }
 
-    /// The text of a result. An exact value shows all its digits. An inexact
-    /// value is rounded to 15 significant digits and at most 15 decimal places.
-    pub fn text(self) -> String {
-        let value = if self.exact {
-            self.value
-        } else if self.value.abs() < Decimal::ONE {
-            self.value.round_dp_with_strategy(SHOWN_PLACES, ROUNDING)
+    /// The text of a result. An exact value shows all its digits and keeps at
+    /// least `min_dp` decimal places. An inexact value is rounded to 15
+    /// significant digits and at most 15 decimal places.
+    pub fn text(self, mark: DecimalMark) -> String {
+        let text = if self.exact {
+            plain_exact(self.value, self.min_dp)
         } else {
-            self.value
-                .round_sf_with_strategy(SHOWN_DIGITS, ROUNDING)
-                .unwrap_or(self.value)
+            let value = if self.value.abs() < Decimal::ONE {
+                self.value.round_dp_with_strategy(SHOWN_PLACES, ROUNDING)
+            } else {
+                self.value
+                    .round_sf_with_strategy(SHOWN_DIGITS, ROUNDING)
+                    .unwrap_or(self.value)
+            };
+            plain(value)
         };
-        plain(value)
+        apply_mark(text, mark)
     }
 }
 
@@ -232,17 +260,17 @@ fn equals_exactly(value: Decimal, mut mantissa: i128, mut scale: u32) -> bool {
 
 /// The text of an amount of money: two decimal places, or four significant
 /// digits when the amount is less than 1.
-pub(crate) fn money_text(value: Decimal) -> String {
-    if value.is_zero() {
-        return "0.00".into();
-    }
-    if value.abs() >= Decimal::ONE {
+pub(crate) fn money_text(value: Decimal, mark: DecimalMark) -> String {
+    let text = if value.is_zero() {
+        "0.00".into()
+    } else if value.abs() >= Decimal::ONE {
         let mut rounded = value.round_dp_with_strategy(2, ROUNDING);
         rounded.rescale(2);
         rounded.to_string()
     } else {
         plain(value.round_sf_with_strategy(4, ROUNDING).unwrap_or(value))
-    }
+    };
+    apply_mark(text, mark)
 }
 
 /// Decimal point, no group separators, no exponent, no trailing zeros, no `-0`.
@@ -251,6 +279,36 @@ fn plain(value: Decimal) -> String {
         return "0".into();
     }
     value.normalize().to_string()
+}
+
+/// Formats an exact value with at least `min_dp` decimal places, without
+/// resizing the `Decimal` (which could overflow its 28-digit limit).
+fn plain_exact(value: Decimal, min_dp: u32) -> String {
+    let mut text = plain(value);
+    let min_dp = min_dp as usize;
+    if min_dp == 0 {
+        return text;
+    }
+    match text.find('.') {
+        Some(dot) => {
+            let current_dp = text.len() - dot - 1;
+            if current_dp < min_dp {
+                text.extend(std::iter::repeat_n('0', min_dp - current_dp));
+            }
+        }
+        None => {
+            text.push('.');
+            text.extend(std::iter::repeat_n('0', min_dp));
+        }
+    }
+    text
+}
+
+fn apply_mark(text: String, mark: DecimalMark) -> String {
+    match mark {
+        DecimalMark::Point => text,
+        DecimalMark::Comma => text.replace('.', ","),
+    }
 }
 
 #[cfg(test)]
@@ -286,7 +344,8 @@ mod tests {
             .unwrap();
 
         assert!(result.exact);
-        assert_eq!(result.text(), "3");
+        assert_eq!(result.value, Decimal::from(3));
+        assert_eq!(result.text(DecimalMark::Point), "3.00000000000000000000");
     }
 
     #[test]
@@ -296,7 +355,11 @@ mod tests {
             .unwrap();
 
         assert!(result.exact);
-        assert_eq!(result.text(), "123456789123456789000");
+        assert_eq!(result.value, Decimal::from(123_456_789_123_456_789_000i128));
+        assert_eq!(
+            result.text(DecimalMark::Point),
+            "123456789123456789000.000000000"
+        );
     }
 
     #[test]
@@ -325,21 +388,52 @@ mod tests {
     fn negative_zero_shows_as_zero() {
         let result = Num::exact(-Decimal::ZERO);
 
-        assert_eq!(result.text(), "0");
+        assert_eq!(result.text(DecimalMark::Point), "0");
+    }
+
+    #[test]
+    fn negative_zero_with_min_dp_has_no_minus_sign() {
+        let result = Num {
+            value: -Decimal::ZERO,
+            exact: true,
+            min_dp: 2,
+        };
+
+        assert_eq!(result.text(DecimalMark::Comma), "0,00");
     }
 
     #[test]
     fn money_has_two_decimal_places() {
-        assert_eq!(money_text(Decimal::new(9610, 2)), "96.10");
-        assert_eq!(money_text(Decimal::new(100, 0)), "100.00");
-        assert_eq!(money_text(Decimal::ZERO), "0.00");
-        assert_eq!(money_text(-Decimal::ZERO), "0.00");
-        assert_eq!(money_text(Decimal::new(-12345, 3)), "-12.35");
+        assert_eq!(
+            money_text(Decimal::new(9610, 2), DecimalMark::Point),
+            "96.10"
+        );
+        assert_eq!(
+            money_text(Decimal::new(9610, 2), DecimalMark::Comma),
+            "96,10"
+        );
+        assert_eq!(
+            money_text(Decimal::new(100, 0), DecimalMark::Point),
+            "100.00"
+        );
+        assert_eq!(money_text(Decimal::ZERO, DecimalMark::Point), "0.00");
+        assert_eq!(money_text(-Decimal::ZERO, DecimalMark::Point), "0.00");
+        assert_eq!(
+            money_text(Decimal::new(-12345, 3), DecimalMark::Point),
+            "-12.35"
+        );
     }
 
     #[test]
     fn money_below_one_has_four_significant_digits() {
-        assert_eq!(money_text(Decimal::new(5, 1)), "0.5");
-        assert_eq!(money_text(Decimal::new(61946354, 10)), "0.006195");
+        assert_eq!(money_text(Decimal::new(5, 1), DecimalMark::Point), "0.5");
+        assert_eq!(
+            money_text(Decimal::new(61946354, 10), DecimalMark::Point),
+            "0.006195"
+        );
+        assert_eq!(
+            money_text(Decimal::new(61946354, 10), DecimalMark::Comma),
+            "0,006195"
+        );
     }
 }

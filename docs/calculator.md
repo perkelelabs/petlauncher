@@ -9,8 +9,8 @@ arithmetic, percent, unit conversions and currency conversions.
 |---|---|
 | `calculate(query, rates)` | Gives `None` when the query is not a calculation. Then the launcher shows no calculation row. Else it gives a `Calculation`. |
 | `is_calculation(query)` | The same decision as `calculate`, with no calculation. |
-| `Calculation::text()` | The title of the row: `125.6`, `5368.70912 MB`, or an error message. |
-| `Calculation::copy_text()` | The text that Enter copies: the number only, `125.6` or `5368.70912`. `None` for an error. |
+| `Calculation::text()` | The title of the row: `125.6`, `6,90`, `5368.70912 MB`, or an error message. |
+| `Calculation::copy_text()` | The text that Enter copies: the number only, `125.6`, `6,90` or `5368.70912`. `None` for an error. |
 | `Calculation::note` | Text for the subtitle, for example `ECB reference rates of 2026-11-25`. |
 | `Calculation::result` | The value as an `Answer` (number and unit), or a `CalcError`. |
 
@@ -39,12 +39,13 @@ A query is a calculation when all of these are true:
 | Query | Row | Cause |
 |---|---|---|
 | `42.3+68.7+14.1+0.5` | `125.6` | Operator |
+| `5,90 + 1` | `6,90` | Operator with decimal comma |
 | `15%` | `0.15` | Percent sign |
 | `sqrt(2)` | `1.4142135623731` | Function |
 | `5 GiB in MB` | `5368.70912 MB` | Unit conversion |
 | `1/0` | `Division by zero` | Operator. An error also gives a row. |
 | `5 kg in MB` | `Cannot convert mass to data size` | Known units, different dimensions |
-| `42`, `-42`, `(42)`, `1e3`, `+358401234567` | None | Bare number |
+| `42`, `-42`, `(42)`, `1e3`, `+358401234567`, `10,5` | None | Bare number |
 | `e`, `pi`, `-pi` | None | Bare constant. `e` and `pi` are also the start of names such as `evince`. |
 | `firefox`, `d launch`, `rektangel 123`, `c++` | None | Unknown name |
 | `2024-11-24`, `24/11/2024`, `040-123-4567` | None | Date rule |
@@ -52,7 +53,7 @@ A query is a calculation when all of these are true:
 | `~/a/b`, `/usr/bin`, `17:00 in las vegas` | None | Character or position that no calculation uses |
 | `5 GiB`, `100 usd` | None | A unit with no target unit |
 | `5 kg in parsec` | None | Unknown unit |
-| `10,5`, `1,000+1` | None | A comma is valid only between function arguments |
+| `1,2,3`, `1,000.50+1`, `1.000,50+1` | None | A number has at most one decimal mark and no group separators |
 | `2pi` | None | No implicit multiplication |
 
 Two corrections help while the owner types:
@@ -70,12 +71,12 @@ group has four digits. `2024-11` is a calculation with the result `2013`.
 
 ### Numbers
 
-- The decimal mark is `.`. `,` is never a decimal mark and never a group
-  separator. Reason: `1,000` can mean one or one thousand, and a wrong number
-  is worse than no row. The owner types `.`.
-- `.5` and `5.` are accepted.
-- An exponent is accepted: `1.5e3`, `2E-3`. `2e` is the number 2 and the
-  name `e`, so it is not valid.
+- The decimal mark is `.` or `,`. Neither is a group separator, so `1,000+1`
+  is `2,000`, and `1,000.50+1` or `1,000,000+1` is not valid.
+- `.5`, `5.`, `,5` and a trailing `,` at the end of the query (`1 + 5,`) are
+  accepted.
+- An exponent is accepted: `1.5e3`, `1,5e3`, `2E-3`. `2e` is the number 2 and
+  the name `e`, so it is not valid.
 
 ### Operators
 
@@ -115,7 +116,10 @@ so the result is 1.3. `of` needs a percent before it: `3 of 240` is not valid.
 
 ### Functions and constants
 
-Each function needs brackets. Angles are in radians.
+Each function needs brackets. Angles are in radians. For a two-argument
+function (`log(x, b)`, `round(x, n)`), put a space after the comma when the
+first argument is a whole number, such as `log(8, 2)`. Without a space, `2,5`
+is a decimal number, so `round(2,5)` is `3`.
 
 | Function | Meaning |
 |---|---|
@@ -180,14 +184,16 @@ The result text:
 
 | Value | Text |
 |---|---|
-| Exact | All digits. `42.3+68.7+14.1+0.5` is `125.6`, `0.1+0.2` is `0.3`, `1 GB in GiB` is `0.931322574615478515625 GiB`. |
+| Exact | All digits, with trailing zeros kept to the largest number of decimal places in the input literals. `5,90 + 1` is `6,90`, `5,95 + 1,95` is `7,90`, `42.3+68.7+14.1+0.5` is `125.6`, `0.1+0.2` is `0.3`. Unit conversions, `round(x)`, `floor(x)`, `ceil(x)` and `sqrt(x)` do not pad trailing zeros: `2.5 t in kg` is `2500 kg`, `round(2,50)` is `3`, `1 GB in GiB` is `0.931322574615478515625 GiB`. |
 | Not exact, 1 or more | 15 significant digits. `1/7*7000` is `1000`, `10^20/3` is `33333333333333300000`. |
 | Not exact, less than 1 | 15 decimal places. `1/3` is `0.333333333333333`. This removes the rounding noise: `1/3*3-1` is `0`, `sin(pi)` is `0`. Thus a very small value shows as `0`: `exp(-50)` is `0`. |
-| Money | Two decimal places: `95.13`. Less than 1: four significant digits, with the zeros at the end removed: `0.006195`, `0.00574`. |
+| Money | Two decimal places: `95.13` (or `95,13`). Less than 1: four significant digits, with the zeros at the end removed: `0.006195`, `0.00574`. |
 
-Rounding goes half away from zero. The text has `.` as the decimal mark, no
-group separators, no exponent, no zeros at the end of the decimals, and no
-`-0`. Thus another program can read the copied text.
+Rounding goes half away from zero. The result uses `,` as the decimal mark when
+any number in the query uses a decimal comma, and `.` otherwise (so mixed
+queries such as `5,90 + 1.1` use `,`). There are no group separators, no
+exponent and no `-0`. Inexact results and unit conversions have no zeros at the
+end of the decimals. Thus another program can read the copied text.
 
 Accuracy:
 

@@ -1,28 +1,38 @@
 //! Calculates the value of a parsed query.
 
+use crate::lexer::DecimalMark;
 use crate::number::{money_text, Num};
-use crate::parser::{BinOp, Expr, Query};
+use crate::parser::{BinOp, Expr, ParsedQuery, Query};
 use crate::units::{self, UnitRef};
 use crate::{Answer, CalcError, Calculation, Rates};
 
-pub(crate) fn evaluate(query: &Query, rates: Option<&Rates>) -> Calculation {
-    match query {
+pub(crate) fn evaluate(parsed: &ParsedQuery, rates: Option<&Rates>) -> Calculation {
+    let mark = parsed.decimal_mark;
+    match &parsed.query {
         Query::Value(expr) => Calculation {
             result: value(expr).map(|number| Answer {
-                number: number.text(),
+                number: number.text(mark),
                 unit: None,
             }),
             note: None,
         },
-        Query::Convert { value, from, to } => convert(value, *from, *to, rates),
+        Query::Convert { value, from, to } => convert(value, *from, *to, rates, mark),
     }
 }
 
-fn convert(expr: &Expr, from: UnitRef, to: UnitRef, rates: Option<&Rates>) -> Calculation {
+fn convert(
+    expr: &Expr,
+    from: UnitRef,
+    to: UnitRef,
+    rates: Option<&Rates>,
+    mark: DecimalMark,
+) -> Calculation {
     let number = value(expr).and_then(|amount| match (from, to) {
-        (UnitRef::Unit(from), UnitRef::Unit(to)) => units::convert(amount, from, to).map(Num::text),
+        (UnitRef::Unit(from), UnitRef::Unit(to)) => {
+            units::convert(amount, from, to).map(|number| number.text(mark))
+        }
         (UnitRef::Currency(from), UnitRef::Currency(to)) => {
-            currency(amount, from, to, rates.ok_or(CalcError::NoRates)?)
+            currency(amount, from, to, rates.ok_or(CalcError::NoRates)?, mark)
         }
         _ => Err(CalcError::IncompatibleUnits {
             from: from.dimension(),
@@ -45,7 +55,13 @@ fn convert(expr: &Expr, from: UnitRef, to: UnitRef, rates: Option<&Rates>) -> Ca
 }
 
 /// Converts through EUR, because the ECB gives each rate against EUR.
-fn currency(amount: Num, from: &str, to: &str, rates: &Rates) -> Result<String, CalcError> {
+fn currency(
+    amount: Num,
+    from: &str,
+    to: &str,
+    rates: &Rates,
+    mark: DecimalMark,
+) -> Result<String, CalcError> {
     let rate = |code: &str| {
         rates
             .per_eur(code)
@@ -53,7 +69,7 @@ fn currency(amount: Num, from: &str, to: &str, rates: &Rates) -> Result<String, 
             .ok_or_else(|| CalcError::MissingRate(code.to_string()))
     };
     let converted = amount.mul(rate(to)?)?.div(rate(from)?)?;
-    Ok(money_text(converted.value))
+    Ok(money_text(converted.value, mark))
 }
 
 fn value(expr: &Expr) -> Result<Num, CalcError> {

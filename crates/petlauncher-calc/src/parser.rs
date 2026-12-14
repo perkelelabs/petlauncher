@@ -1,7 +1,7 @@
 //! Reads a query into a syntax tree, and decides if the query is a calculation.
 
 use crate::functions::{Constant, Function};
-use crate::lexer::{tokenize, Token};
+use crate::lexer::{tokenize, DecimalMark, Token};
 use crate::units::{self, UnitRef};
 
 /// A longer query is not a calculation. This also limits the work for a
@@ -31,6 +31,12 @@ pub(crate) enum BinOp {
     Pow,
     /// `p% of x`. The left operand is a percent.
     Of,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ParsedQuery {
+    pub query: Query,
+    pub decimal_mark: DecimalMark,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -65,12 +71,12 @@ impl Expr {
 
 /// Returns `None` when the query is not a calculation. See
 /// `docs/calculator.md` for the rule.
-pub(crate) fn parse(text: &str) -> Option<Query> {
+pub(crate) fn parse(text: &str) -> Option<ParsedQuery> {
     let text = text.trim();
     if text.chars().count() > MAX_QUERY_CHARS || looks_like_date(text) {
         return None;
     }
-    let mut tokens = tokenize(text)?;
+    let (mut tokens, decimal_mark) = tokenize(text)?;
 
     // The owner is still typing: the row of `42+1` stays while `42+1+` is typed.
     if tokens.last().is_some_and(Token::is_binary_operator) {
@@ -88,7 +94,10 @@ pub(crate) fn parse(text: &str) -> Option<Query> {
         Query::Convert { .. } => true,
         Query::Value(expr) => expr.has_operation(),
     };
-    is_calculation.then_some(query)
+    is_calculation.then_some(ParsedQuery {
+        query,
+        decimal_mark,
+    })
 }
 
 /// Three groups of digits with `-` or `/` between them, and a year of four
@@ -284,22 +293,22 @@ mod tests {
 
     #[test]
     fn percent_binds_tighter_than_power_and_sign() {
-        let query = parse("-2^10%").unwrap();
+        let parsed = parse("-2^10%").unwrap();
 
         let expected = Expr::Neg(Box::new(Expr::Binary(
             BinOp::Pow,
             Box::new(Expr::Number("2".into())),
             Box::new(Expr::Percent(Box::new(Expr::Number("10".into())))),
         )));
-        assert_eq!(query, Query::Value(expected));
+        assert_eq!(parsed.query, Query::Value(expected));
     }
 
     #[test]
     fn inch_is_a_unit_before_the_keyword_in() {
-        let query = parse("5 in in cm").unwrap();
+        let parsed = parse("5 in in cm").unwrap();
 
         assert!(matches!(
-            query,
+            parsed.query,
             Query::Convert { from, to, .. } if from.symbol() == "in" && to.symbol() == "cm"
         ));
     }

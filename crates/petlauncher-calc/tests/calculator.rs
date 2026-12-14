@@ -55,6 +55,98 @@ fn decimal_fractions_add_without_binary_error() {
     assert_eq!(text("1-0.9"), "0.1");
 }
 
+#[test]
+fn decimal_comma_arithmetic_uses_comma_in_result_and_copy_text() {
+    let result = calc("5,90 + 1");
+
+    assert_eq!(result.text(), "6,90");
+    assert_eq!(result.copy_text(), Some("6,90"));
+    assert_eq!(text("0,1 + 0,2"), "0,3");
+    assert_eq!(text("42,3+68,7+14,1+0,5"), "125,6");
+    assert_eq!(text(",5 + 1"), "1,5");
+    assert_eq!(text("1 + ,5"), "1,5");
+    assert_eq!(text("1,5e3 + 1"), "1501");
+    assert_eq!(text("1,5e-2 + 1"), "1,015");
+    assert_eq!(text("1,000 + 1"), "2,000");
+    assert_eq!(text("10,00 / 3"), "3,33333333333333");
+}
+
+#[test]
+fn mixed_comma_and_point_uses_comma_in_result() {
+    assert_eq!(text("5,90 + 1.1"), "7,00");
+    assert_eq!(text("5.90 + 1,1"), "7,00");
+    assert_eq!(text("1.5 + 2,5"), "4,0");
+    assert_eq!(text("5.90 + 1"), "6.90");
+    assert_eq!(text("1/4"), "0.25");
+}
+
+#[test]
+fn trailing_zeros_follow_input_precision() {
+    assert_eq!(text("5,90 + 1"), "6,90");
+    assert_eq!(text("5.90 + 1"), "6.90");
+    assert_eq!(text("5,95 + 1,95"), "7,90");
+    assert_eq!(text("5,95 + 0,05"), "6,00");
+    assert_eq!(text("5,90 - 5,90"), "0,00");
+    assert_eq!(text("5,90 * 2"), "11,80");
+    assert_eq!(text("5,90 * 1,00"), "5,90");
+    assert_eq!(text("10,00 / 4"), "2,50");
+    assert_eq!(text("10,00 / 16"), "0,625");
+    assert_eq!(text("10,00 + 25%"), "12,50");
+    assert_eq!(text("5,90 + 24%"), "7,316");
+    assert_eq!(text("abs(-5,90)"), "5,90");
+    assert_eq!(text("round(2,50)"), "3");
+    assert_eq!(text("round(5,901, 2)"), "5,90");
+    assert_eq!(text("round(5,90, 1)"), "5,9");
+    assert_eq!(text("floor(-2,50)"), "-3");
+    assert_eq!(text("ceil(2,10)"), "3");
+    assert_eq!(text("sqrt(4,00)"), "2");
+    assert_eq!(text("2,50 t in kg"), "2500 kg");
+}
+
+#[test]
+fn trailing_comma_while_typing_keeps_the_row() {
+    assert_eq!(text("1 + 5,"), "6");
+    assert_eq!(text("5,90 + 1,"), "6,90");
+    assert_eq!(text("5,90 + 1+"), "6,90");
+    assert!(!is_calculation("5,90+"));
+}
+
+#[test]
+fn functions_accept_decimal_comma_and_two_arguments() {
+    assert_eq!(text("sqrt(2,5)"), "1,58113883008419");
+    assert_eq!(text("round(2,5)"), "3");
+    assert_eq!(text("round(-2,5)"), "-3");
+    assert_eq!(text("round(3,14159, 2)"), "3,14");
+    assert_eq!(text("round(3,14159,2)"), "3,14");
+    assert_eq!(text("round(3.14159,2)"), "3.14");
+    assert_eq!(text("round(pi,2)"), "3.14");
+    assert_eq!(text("round((1+2),2)"), "3");
+    assert_eq!(text("log(10, 2)"), "3.32192809488736");
+    assert_eq!(text("log(8,5, 2)"), "3,08746284125034");
+    assert_eq!(text("log(100, ,5)"), "-6,64385618977472");
+    assert_eq!(text("15% of ,5"), "0,075");
+    assert!(matches!(
+        error("round(1, 1,5)"),
+        CalcError::InvalidArgument(_)
+    ));
+}
+
+#[test]
+fn units_and_currencies_accept_decimal_comma() {
+    let unit = calc("5,5 GiB in MB");
+    assert_eq!(unit.text(), "5905,580032 MB");
+    assert_eq!(unit.copy_text(), Some("5905,580032"));
+
+    let rates = rates();
+    let money = calculate("100,00 usd in eur", Some(&rates)).unwrap();
+    assert_eq!(money.text(), "95,13 EUR");
+    assert_eq!(money.copy_text(), Some("95,13"));
+
+    let small = calculate("1,00 jpy in eur", Some(&rates)).unwrap();
+    assert_eq!(small.text(), "0,006195 EUR");
+    assert_eq!(small.copy_text(), Some("0,006195"));
+}
+
 // Which text is a calculation
 
 #[test]
@@ -85,7 +177,16 @@ fn text_that_is_not_a_calculation_gives_no_row() {
         "5 GiB",
         "100 usd",
         "10,5",
-        "1,000+1",
+        "-10,5",
+        "(10,5)",
+        ",5",
+        "5,",
+        ",",
+        "1,2,3",
+        "1,000,000+1",
+        "1,000.50+1",
+        "1.000,50+1",
+        "24,11,2024",
         "1.2.3",
         "192.168.1.1",
         "17:00 in las vegas",
@@ -539,6 +640,8 @@ fn generated_queries_do_not_panic() {
         "1",
         "0",
         "2.5",
+        "2,5",
+        "5,90",
         "1e3",
         "99999999999999999999999999",
         "0.0000000001",

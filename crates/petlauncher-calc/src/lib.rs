@@ -38,8 +38,8 @@ pub struct Calculation {
 /// A calculated value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
-    /// The number with `.` as the decimal mark and no group separators, for
-    /// example `5368.70912`.
+    /// The number with `.` or `,` as the decimal mark and no group separators,
+    /// for example `5368.70912` or `6,90`.
     pub number: String,
     /// The symbol of the target unit or the currency code of a conversion,
     /// for example `MB` or `EUR`.
